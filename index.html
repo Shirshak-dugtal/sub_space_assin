@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Todo App</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <h1>Todo App</h1>
+      <p class="subtitle">Connected to Nhost GraphQL API</p>
+    </header>
+
+    <form id="add-form" class="add-form">
+      <input id="task-input" type="text" placeholder="Type a new task..." maxlength="120" required>
+      <button id="add-button" type="submit">Add Task</button>
+    </form>
+
+    <p id="status" class="status" aria-live="polite"></p>
+    <ul id="todo-list" class="todo-list"></ul>
+  </main>
+  <script src="script.js"></script>
+</body>
+</html>
