@@ -28,6 +28,16 @@ const UPDATE_TODO_MUTATION = `
   }
 `;
 
+const UPDATE_TODO_TITLE_MUTATION = `
+  mutation ($id: uuid!, $title: String!) {
+    update_todos_by_pk(pk_columns: {id: $id}, _set: {title: $title}) {
+      id
+      title
+      is_completed
+    }
+  }
+`;
+
 const DELETE_TODO_MUTATION = `
   mutation ($id: uuid!) {
     delete_todos_by_pk(id: $id) {
@@ -39,8 +49,12 @@ const DELETE_TODO_MUTATION = `
 const addForm = document.getElementById("add-form");
 const taskInput = document.getElementById("task-input");
 const addButton = document.getElementById("add-button");
+const deleteSelectedButton = document.getElementById("delete-selected-button");
+const deleteAllButton = document.getElementById("delete-all-button");
 const todoList = document.getElementById("todo-list");
 const statusText = document.getElementById("status");
+
+let currentTodos = [];
 
 function getGraphQLErrorMessage(errors) {
   const message = errors.map((error) => error.message).join(" | ");
@@ -99,8 +113,10 @@ function setStatus(message, isError = false) {
 
 function renderTodos(todos) {
   todoList.innerHTML = "";
+  deleteSelectedButton.disabled = !todos.some((todo) => todo.is_completed);
 
   if (!todos.length) {
+    deleteSelectedButton.disabled = true;
     const emptyItem = document.createElement("li");
     emptyItem.className = "empty";
     emptyItem.textContent = "No tasks yet. Add your first todo.";
@@ -125,14 +141,24 @@ function renderTodos(todos) {
       title.classList.add("completed");
     }
 
+    const actions = document.createElement("div");
+    actions.className = "todo-actions";
+
+    const editButton = document.createElement("button");
+    editButton.className = "edit-btn";
+    editButton.textContent = "Edit";
+    editButton.dataset.id = todo.id;
+
     const deleteButton = document.createElement("button");
     deleteButton.className = "delete-btn";
     deleteButton.textContent = "Delete";
     deleteButton.dataset.id = todo.id;
 
+    actions.appendChild(editButton);
+    actions.appendChild(deleteButton);
     item.appendChild(checkbox);
     item.appendChild(title);
-    item.appendChild(deleteButton);
+    item.appendChild(actions);
     todoList.appendChild(item);
   });
 }
@@ -142,6 +168,7 @@ async function loadTodos() {
 
   const data = await graphqlRequest(GET_TODOS_QUERY);
   const todos = data.todos || [];
+  currentTodos = todos;
   renderTodos(todos);
   setStatus(`${todos.length} task(s) loaded.`);
 }
@@ -158,6 +185,36 @@ async function updateTodo(id, status) {
 
 async function deleteTodo(id) {
   await graphqlRequest(DELETE_TODO_MUTATION, { id });
+  await loadTodos();
+}
+
+async function deleteAllTodos() {
+  if (!currentTodos.length) {
+    setStatus("No tasks to delete.");
+    return;
+  }
+
+  const ids = currentTodos.map((todo) => todo.id);
+  await Promise.all(ids.map((id) => graphqlRequest(DELETE_TODO_MUTATION, { id })));
+  deleteSelectedButton.disabled = true;
+  await loadTodos();
+}
+
+async function deleteSelectedTodos() {
+  const ids = currentTodos.filter((todo) => todo.is_completed).map((todo) => todo.id);
+
+  if (!ids.length) {
+    setStatus("Select tasks to delete.");
+    return;
+  }
+
+  await Promise.all(ids.map((id) => graphqlRequest(DELETE_TODO_MUTATION, { id })));
+  deleteSelectedButton.disabled = true;
+  await loadTodos();
+}
+
+async function editTodoTitle(id, title) {
+  await graphqlRequest(UPDATE_TODO_TITLE_MUTATION, { id, title });
   await loadTodos();
 }
 
@@ -207,6 +264,42 @@ todoList.addEventListener("change", async (event) => {
 todoList.addEventListener("click", async (event) => {
   const target = event.target;
 
+  if (target instanceof HTMLElement && target.classList.contains("edit-btn")) {
+    const id = target.dataset.id;
+    if (!id) {
+      return;
+    }
+
+    const todo = currentTodos.find((item) => item.id === id);
+    const currentTitle = todo ? todo.title : "";
+    const updatedTitle = window.prompt("Edit task title:", currentTitle);
+
+    if (updatedTitle === null) {
+      return;
+    }
+
+    const title = updatedTitle.trim();
+    if (!title) {
+      setStatus("Task title cannot be empty.", true);
+      return;
+    }
+
+    if (title === currentTitle) {
+      setStatus("No changes made.");
+      return;
+    }
+
+    setStatus("Updating title...");
+
+    try {
+      await editTodoTitle(id, title);
+    } catch (error) {
+      setStatus(`Failed to edit task: ${error.message}`, true);
+    }
+
+    return;
+  }
+
   if (!(target instanceof HTMLElement) || !target.classList.contains("delete-btn")) {
     return;
   }
@@ -222,6 +315,43 @@ todoList.addEventListener("click", async (event) => {
     await deleteTodo(id);
   } catch (error) {
     setStatus(`Failed to delete task: ${error.message}`, true);
+  }
+});
+
+deleteAllButton.addEventListener("click", async () => {
+  const confirmed = window.confirm("Delete all tasks? This action cannot be undone.");
+  if (!confirmed) {
+    return;
+  }
+
+  setStatus("Deleting all tasks...");
+
+  try {
+    await deleteAllTodos();
+  } catch (error) {
+    setStatus(`Failed to delete all tasks: ${error.message}`, true);
+  }
+});
+
+deleteSelectedButton.addEventListener("click", async () => {
+  const selectedCount = currentTodos.filter((todo) => todo.is_completed).length;
+
+  if (!selectedCount) {
+    setStatus("Select tasks to delete.");
+    return;
+  }
+
+  const confirmed = window.confirm(`Delete ${selectedCount} selected task(s)?`);
+  if (!confirmed) {
+    return;
+  }
+
+  setStatus("Deleting selected tasks...");
+
+  try {
+    await deleteSelectedTodos();
+  } catch (error) {
+    setStatus(`Failed to delete selected tasks: ${error.message}`, true);
   }
 });
 
